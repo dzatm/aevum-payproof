@@ -1,4 +1,4 @@
-# Hackdzatai — PayProof Agent
+# HackDzatai — PayProof Agent
 
 **AI stablecoin payments with verifiable evidence — built for the Aevum Builder Challenge #1 (QDay).**
 
@@ -80,4 +80,4 @@ MIT. Network facts from the official Aevum starter-kit docs (MIT). All project c
 
 ## Team
 
-Hackdzatai (dzatm, solo) — Telegram @dzatmax · Discord dzatm
+HackDzatai (dzatm, solo) — Telegram @dzatmax · Discord dzatm
