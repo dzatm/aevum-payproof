@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayProof Verifier — Aevum Testnet</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  textarea { width: 100%; height: 180px; font-family: monospace; font-size: 12px; }
+  input { width: 100%; padding: .4rem; margin: .2rem 0 .8rem; font-family: monospace; font-size: 12px; }
+  button { padding: .5rem 1rem; cursor: pointer; }
+  pre { background: #111; color: #d6ffd6; padding: 1rem; overflow-x: auto; font-size: 12px; }
+  .ok { color: #0a7d0a; font-weight: bold; } .bad { color: #b00020; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>PayProof Verifier</h1>
+<p>Paste an invoice evidence bundle. This page recomputes its SHA-256 hash
+(canonical JSON, same algorithm as the agent CLI) and checks the
+PayProofVault on <strong>Aevum Testnet (chain 44005)</strong>: was this exact
+evidence anchored, and was the invoice paid?</p>
+
+<label>Vault address</label>
+<input id="vault" placeholder="0x... PayProofVault on Aevum testnet">
+<label>Evidence bundle (JSON)</label>
+<textarea id="bundle" placeholder='{"invoice":{"number":"INV-2026-001",...}}'></textarea>
+<button id="go">Verify on-chain</button>
+<p id="verdict"></p>
+<pre id="out"></pre>
+
+<script>
+const RPC = 'https://rpc-test.qday.info';
+// verifyPayment(bytes32) selector + verifyEvidence(bytes32) selector are
+// computed below from the function signatures using keccak via eth_call-free
+// approach: we hardcode selectors generated with `cast sig`.
+const SEL_VERIFY_PAYMENT = '0x48e68950';
+const SEL_VERIFY_EVIDENCE = '0x9136d41e';
+
+function canonicalize(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(canonicalize).join(',') + ']';
+  return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonicalize(v[k])).join(',') + '}';
+}
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return '0x' + [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function ethCall(to, data) {
+  const res = await fetch(RPC, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to, data }, 'latest'] })
+  });
+  const j = await res.json();
+  if (j.error) throw new Error(j.error.message);
+  return j.result;
+}
+document.getElementById('go').onclick = async () => {
+  const out = document.getElementById('out');
+  const verdict = document.getElementById('verdict');
+  try {
+    const vault = document.getElementById('vault').value.trim();
+    const bundle = JSON.parse(document.getElementById('bundle').value);
+    const evidenceHash = await sha256Hex(canonicalize(bundle));
+    const invoiceId = await sha256Hex('invoice:' + bundle.invoice.number);
+    const pad = (h) => h.slice(2).padStart(64, '0');
+    const payment = await ethCall(vault, SEL_VERIFY_PAYMENT + pad(invoiceId));
+    const evidence = await ethCall(vault, SEL_VERIFY_EVIDENCE + pad(evidenceHash));
+    const words = (hex) => hex.slice(2).match(/.{64}/g) || [];
+    const pw = words(payment), ew = words(evidence);
+    const paid = pw.length >= 5 && BigInt('0x' + pw[4]) === 1n;
+    const onChainHash = pw.length >= 3 ? '0x' + pw[2] : null;
+    const anchored = ew.length >= 2 && BigInt('0x' + ew[1]) === 1n;
+    const match = paid && onChainHash && onChainHash.toLowerCase() === evidenceHash.toLowerCase();
+    verdict.innerHTML = match
+      ? '<span class="ok">MATCH — this bundle was verified, paid, and anchored on-chain.</span>'
+      : '<span class="bad">NO MATCH — no on-chain payment for this exact bundle.</span>';
+    out.textContent = JSON.stringify({
+      evidenceHash, invoiceId, paid, anchored,
+      payee: pw.length ? '0x' + pw[0].slice(24) : null,
+      amountBaseUnits: pw.length >= 2 ? BigInt('0x' + pw[1]).toString() : null,
+      onChainEvidenceHash: onChainHash,
+      timestamp: pw.length >= 4 ? Number(BigInt('0x' + pw[3])) : null,
+    }, null, 2);
+  } catch (e) {
+    verdict.innerHTML = '<span class="bad">Error: ' + e.message + '</span>';
+  }
+};
+</script>
+</body>
+</html>

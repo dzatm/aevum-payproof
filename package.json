@@ -1,0 +1,1 @@
+{"dependencies":{"viem":"^2.0.0"},"description":"PayProof Agent — AI stablecoin payment agent with verifiable on-chain evidence, built for Aevum Builder Challenge #1 (QDay)","license":"MIT","name":"aevum-payproof","private":true,"scripts":{"agent":"node agent/payproof.mjs"},"type":"module","version":"1.0.0"}
